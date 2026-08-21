@@ -1,0 +1,54 @@
+version: 0.2
+
+env:
+  variables:
+    AWS_DEFAULT_REGION: "ap-south-1"
+    ORDER_EASY_ECR_REPO: "615299768302.dkr.ecr.ap-south-1.amazonaws.com/order-easy-app"
+    S3_ENV_BUCKET: "secure-env-files-itsoftlab"
+
+phases:
+  pre_build:
+    commands:
+      - set -e # Stop execution on failure
+
+      - echo "🔹 Checking Docker status..."
+      - docker info
+
+      - echo "🔹 Logging into AWS ECR..."
+      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $ORDER_EASY_ECR_REPO
+
+      - echo "🔹 Downloading .env from S3..."
+      - aws s3 cp "s3://$S3_ENV_BUCKET/$APP_SECRET_KEY" ./app.env --region $AWS_DEFAULT_REGION
+      - chmod 600 ./app.env
+      - |
+        for VAR in NEXT_PUBLIC_BASE_URL NEXT_PUBLIC_APP_VERSION NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME NEXT_PUBLIC_CLOUDINARY_API_KEY NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET; do
+          VAR_VALUE=$(grep -E "^$VAR=" app.env | cut -d'=' -f2-)
+          eval export $VAR="$VAR_VALUE"
+        done
+
+  build:
+    commands:
+      - set -e # Stop execution on failure
+
+      - echo "🔹 Building Order easy Docker image..."
+      - |
+        docker build \
+          --build-arg NEXT_PUBLIC_APP_VERSION="$TAG_NAME" \
+          --build-arg NODE_ENV="$ENVIRONMENT" \
+          --build-arg NEXT_PUBLIC_BASE_URL="$NEXT_PUBLIC_BASE_URL" \
+          --build-arg NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME="$NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME" \
+          --build-arg NEXT_PUBLIC_CLOUDINARY_API_KEY="$NEXT_PUBLIC_CLOUDINARY_API_KEY" \
+          --build-arg NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET="$NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET" \
+          -t $APP_TAG -f ./Dockerfile .
+
+  post_build:
+    commands:
+      - set -e # Stop execution on failure
+
+      - echo "🔹 Tagging and pushing app image..."
+      - docker tag $APP_TAG $ORDER_EASY_ECR_REPO:$APP_TAG
+      - docker push $ORDER_EASY_ECR_REPO:$APP_TAG
+
+artifacts:
+  files:
+    - imagedefinitions.json

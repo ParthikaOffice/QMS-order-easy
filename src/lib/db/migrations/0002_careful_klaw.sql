@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "billstatus" "billstatus" DEFAULT 'UNPAID' NOT NULL;
